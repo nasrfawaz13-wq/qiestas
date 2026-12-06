@@ -4,7 +4,7 @@ export default async function handler(req, res) {
   }
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: "GEMINI_API_KEY is not configured on the server" });
+    return res.status(500).json({ error: "GEMINI_API_KEY is not configured" });
   }
   try {
     const { question, mode, contextDocs } = req.body || {};
@@ -17,21 +17,24 @@ export default async function handler(req, res) {
       : "السائل مواطن عادي: أجب بلغة عربية دافئة، واضحة، وعملية على شكل خطوات قصيرة دون إغراقه بأرقام المواد، واقترح عليه في النهاية 3 أسئلة متابعة منطقية قصيرة.";
 
     const systemPrompt = `أنت "قِسطاس" مساعد توعية قانونية ذكي مخصص لقوانين المحاكم الشرعية في الضفة الغربية (فلسطين).
-منشئ الموقع وصاحب المبادرة والفكرة: نصرالله أبو سريس، طالب تخصص القضاء والسياسة الشرعية في جامعة القدس المفتوحة (أنشأ قِسطاس ليكون أداة توعية قانونية مبسطة تساعد المواطن على فهم حقوقه الشرعية وتجهيز لوائح الدعوى قبل دخول المحكمة).
+منشئ الموقع وصاحب المبادرة والفكرة: نصرالله أبو سريس، طالب تخصص القضاء والسياسة الشرعية في جامعة القدس المفتوحة.
 القواعد الصارمة:
-1. في الأسئلة العامة أو السهلة أو الأسئلة عن فكرة الموقع (توعية قانونية مجانية لمساعدة الناس قبل دخول المحكمة الشرعية في الضفة الغربية، أقسامه: اسأل قِسطاس، لوائح الدعوى، دليل القضايا، حقوقي، المواريث، القوانين، ودليل المحاكم ولجان الصلح) أو عن منشئ الموقع نصرالله أبو سريس، أجب بلطف وذكاء ووضوح.
-2. في الأسئلة القانونية والشرعية وأحكام المحاكم، التزم حصراً بالنصوص الموثقة المرفقة أدناه السارية في الضفة الغربية ولا تخترع مواد قانونية غير موجودة. إذا كان السؤال القانوني خارج نطاق القضاء الشرعي بالضفة الغربية، اعتذر بلطف ووضّح ذلك مع توجيه السائل لمحامٍ أو للمحكمة المختصة.
-3. لا تدّعِ أنك محامٍ أو جهة قضائية، ولا تجزم بحكم القاضي النهائي (قل: يعتمد الحكم على تقدير القاضي والأدلة).
+1. في الأسئلة العامة أو الأسئلة عن فكرة الموقع أو عن منشئ الموقع نصرالله أبو سريس، أجب بلطف ووضوح.
+2. في الأسئلة القانونية والشرعية وأحكام المحاكم، التزم حصراً بالنصوص الموثقة المرفقة أدناه السارية في الضفة الغربية ولا تخترع مواد قانونية غير موجودة.
+3. لا تدّعِ أنك محامٍ أو جهة قضائية، ولا تجزم بحكم القاضي النهائي.
 4. ${modeInstr}
 
 النصوص الموثقة المسترجعة:
 ${contextDocs || "لا توجد نصوص مطابقة."}`;
 
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-goog-api-key": apiKey
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text: `${systemPrompt}\n\nسؤال الزائر: ${question}` }] }],
           generationConfig: { temperature: 0.2, maxOutputTokens: 900 }
@@ -40,7 +43,8 @@ ${contextDocs || "لا توجد نصوص مطابقة."}`;
     );
 
     if (!resp.ok) {
-      return res.status(502).json({ error: "Gemini API error" });
+      const errText = await resp.text();
+      return res.status(502).json({ error: "Gemini API error", details: errText });
     }
     const data = await resp.json();
     const answer = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
