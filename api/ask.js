@@ -1,3 +1,5 @@
+export const maxDuration = 30;
+
 const MODELS = [
   "gemini-4-hydrogen",
   "gemini-3.8-flash",
@@ -5,20 +7,16 @@ const MODELS = [
 ];
 
 async function callGemini(apiKey, systemPrompt, userText) {
-  const deadline = Date.now() + 8500;
   let lastData = null;
   let lastStatus = 500;
 
   for (const model of MODELS) {
-    const remaining = deadline - Date.now();
-    if (remaining < 1200) break;
-
     try {
       const generationConfig = {
         temperature: 0.2,
         maxOutputTokens: 900
       };
-      if (model.startsWith("gemini-3")) {
+      if (model.startsWith("gemini-3") || model.startsWith("gemini-4")) {
         generationConfig.thinkingConfig = { thinkingLevel: "low" };
       }
 
@@ -30,7 +28,7 @@ async function callGemini(apiKey, systemPrompt, userText) {
             "Content-Type": "application/json",
             "x-goog-api-key": apiKey
           },
-          signal: AbortSignal.timeout(Math.min(5500, remaining)),
+          signal: AbortSignal.timeout(15000),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: "user", parts: [{ text: userText }] }],
