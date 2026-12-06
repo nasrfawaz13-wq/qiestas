@@ -1,12 +1,18 @@
 const MODELS = [
+  "gemini-4-hydrogen",
   "gemini-3.8-flash",
   "gemini-flash-latest"
 ];
 
-async function callGemini(apiKey, promptText) {
+async function callGemini(apiKey, systemPrompt, userText) {
+  const deadline = Date.now() + 8500;
   let lastData = null;
   let lastStatus = 500;
+
   for (const model of MODELS) {
+    const remaining = deadline - Date.now();
+    if (remaining < 1200) break;
+
     try {
       const generationConfig = {
         temperature: 0.2,
@@ -24,17 +30,36 @@ async function callGemini(apiKey, promptText) {
             "Content-Type": "application/json",
             "x-goog-api-key": apiKey
           },
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(Math.min(5500, remaining)),
           body: JSON.stringify({
-            contents: [{ parts: [{ text: promptText }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: userText }] }],
             generationConfig
           })
         }
       );
-      const data = await resp.json();
-      if (resp.ok) {
-        return { ok: true, model, data };
+
+      const raw = await resp.text();
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = { raw };
       }
+
+      if (resp.ok) {
+        const answer = (data?.candidates?.[0]?.content?.parts || [])
+          .map((p) => p.text || "")
+          .join("")
+          .trim();
+        if (answer) {
+          return { ok: true, model, answer };
+        }
+        lastStatus = 502;
+        lastData = { error: "Empty response from model", data };
+        continue;
+      }
+
       lastStatus = resp.status;
       lastData = data;
       if (resp.status !== 503 && resp.status !== 429 && resp.status !== 404) {
@@ -42,20 +67,25 @@ async function callGemini(apiKey, promptText) {
       }
     } catch (e) {
       lastStatus = 504;
-      lastData = { error: e.message };
+      lastData = { error: e?.message || "Request timeout" };
     }
   }
+
   return { ok: false, status: lastStatus, data: lastData };
 }
 
 export default async function handler(req, res) {
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
     return res.status(500).json({ error: "GEMINI_API_KEY is missing" });
   }
 
   if (req.method === "GET") {
-    const test = await callGemini(apiKey, "قل أهلاً");
+    const test = await callGemini(apiKey, "أجب بكلمة واحدة فقط.", "قل أهلاً");
     return res.status(test.ok ? 200 : test.status).json(test);
   }
 
@@ -64,8 +94,12 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { question, mode, contextDocs } = req.body || {};
-    if (!question || typeof question !== "string") {
+    const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+    const question = typeof body.question === "string" ? body.question.trim().slice(0, 2000) : "";
+    const mode = body.mode === "lawyer" ? "lawyer" : "citizen";
+    const contextDocs = typeof body.contextDocs === "string" ? body.contextDocs.slice(0, 8000) : "";
+
+    if (!question) {
       return res.status(400).json({ error: "Question is required" });
     }
 
@@ -84,13 +118,12 @@ export default async function handler(req, res) {
 النصوص الموثقة المسترجعة:
 ${contextDocs || "لا توجد نصوص مطابقة."}`;
 
-    const result = await callGemini(apiKey, `${systemPrompt}\n\nسؤال الزائر: ${question}`);
+    const result = await callGemini(apiKey, systemPrompt, question);
     if (!result.ok) {
       return res.status(502).json({ error: "Gemini API error", details: result.data });
     }
-    const answer = result.data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    return res.status(200).json({ answer });
+    return res.status(200).json({ answer: result.answer, model: result.model });
   } catch (err) {
-    return res.status(500).json({ error: "Server error", message: err.message });
+    return res.status(500).json({ error: "Server error", message: err?.message || "Unknown error" });
   }
 }
