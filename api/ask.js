@@ -8,15 +8,26 @@ async function callGemini(apiKey, promptText) {
   let lastStatus = 500;
   for (const model of MODELS) {
     try {
+      const generationConfig = {
+        temperature: 0.2,
+        maxOutputTokens: 900
+      };
+      if (model.startsWith("gemini-3")) {
+        generationConfig.thinkingConfig = { thinkingLevel: "low" };
+      }
+
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(7000),
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          signal: AbortSignal.timeout(12000),
           body: JSON.stringify({
             contents: [{ parts: [{ text: promptText }] }],
-            generationConfig: { temperature: 0.2, maxOutputTokens: 900 }
+            generationConfig
           })
         }
       );
