@@ -1,6 +1,21 @@
 {
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "/public/sitemap.xml"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/public/robots.txt"
+    },
+    {
+      "source": "/((?!api/|google.*\\.html).*)",
+      "destination": "/public/index.html"
+    }
+  ]
+}{
+  "rewrites": [
+    {
       "source": "/((?!api/).*)",
       "destination": "/public/index.html"
     }
