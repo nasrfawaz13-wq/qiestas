@@ -1,11 +1,26 @@
 export default async function handler(req, res) {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    return res.status(500).json({ error: "GEMINI_API_KEY is missing in Vercel" });
+  }
+
+  if (req.method === "GET") {
+    const testResp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: "قل أهلاً" }] }] })
+      }
+    );
+    const data = await testResp.json();
+    return res.status(testResp.status).json({ status: testResp.status, keyLength: apiKey.length, data });
+  }
+
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: "GEMINI_API_KEY is not configured" });
-  }
+
   try {
     const { question, mode, contextDocs } = req.body || {};
     if (!question || typeof question !== "string") {
@@ -28,13 +43,10 @@ export default async function handler(req, res) {
 ${contextDocs || "لا توجد نصوص مطابقة."}`;
 
     const resp = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-goog-api-key": apiKey
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ parts: [{ text: `${systemPrompt}\n\nسؤال الزائر: ${question}` }] }],
           generationConfig: { temperature: 0.2, maxOutputTokens: 900 }
@@ -42,14 +54,13 @@ ${contextDocs || "لا توجد نصوص مطابقة."}`;
       }
     );
 
-    if (!resp.ok) {
-      const errText = await resp.text();
-      return res.status(502).json({ error: "Gemini API error", details: errText });
-    }
     const data = await resp.json();
+    if (!resp.ok) {
+      return res.status(502).json({ error: "Gemini API error", details: data });
+    }
     const answer = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
     return res.status(200).json({ answer });
   } catch (err) {
-    return res.status(500).json({ error: "Server error" });
+    return res.status(500).json({ error: "Server error", message: err.message });
   }
 }
