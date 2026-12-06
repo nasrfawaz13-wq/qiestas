@@ -1,33 +1,37 @@
 const MODELS = [
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-flash-latest",
-  "gemini-2.0-flash"
+  "gemini-3.8-flash",
+  "gemini-flash-latest"
 ];
 
 async function callGemini(apiKey, promptText) {
   let lastData = null;
   let lastStatus = 500;
   for (const model of MODELS) {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 900 }
-        })
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(7000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: promptText }] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens: 900 }
+          })
+        }
+      );
+      const data = await resp.json();
+      if (resp.ok) {
+        return { ok: true, model, data };
       }
-    );
-    const data = await resp.json();
-    if (resp.ok) {
-      return { ok: true, model, data };
-    }
-    lastStatus = resp.status;
-    lastData = data;
-    if (resp.status !== 503 && resp.status !== 429 && resp.status !== 404) {
-      break;
+      lastStatus = resp.status;
+      lastData = data;
+      if (resp.status !== 503 && resp.status !== 429 && resp.status !== 404) {
+        break;
+      }
+    } catch (e) {
+      lastStatus = 504;
+      lastData = { error: e.message };
     }
   }
   return { ok: false, status: lastStatus, data: lastData };
